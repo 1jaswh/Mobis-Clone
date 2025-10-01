@@ -1,0 +1,901 @@
+// Prisma Schema for MicroFinance Uganda Platform
+// Database: PostgreSQL 15+
+// ORM: Prisma 5+
+
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  SUPERADMIN
+  BRANCH_ADMIN
+  TELLER
+  FIELD_AGENT
+  MEMBER
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+  DIVORCED
+  WIDOWED
+  SEPARATED
+}
+
+enum MemberStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  DECEASED
+  DELETED
+}
+
+enum DocumentType {
+  NATIONAL_ID
+  PASSPORT
+  DRIVERS_LICENSE
+  UTILITY_BILL
+  PHOTO
+  SIGNATURE
+  BUSINESS_LICENSE
+  TAX_CERTIFICATE
+}
+
+enum GroupType {
+  SAVINGS
+  CREDIT
+  MIXED
+}
+
+enum MeetingFrequency {
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum GroupStatus {
+  ACTIVE
+  INACTIVE
+  DISSOLVED
+}
+
+enum GroupMemberRole {
+  CHAIRPERSON
+  SECRETARY
+  TREASURER
+  MEMBER
+}
+
+enum ProductType {
+  LOAN
+  SAVINGS
+  FIXED_DEPOSIT
+  CURRENT_ACCOUNT
+}
+
+enum InterestMethod {
+  FLAT
+  DECLINING_BALANCE
+  REDUCING_BALANCE
+  COMPOUND
+}
+
+enum AccountType {
+  SAVINGS
+  CURRENT
+  FIXED_DEPOSIT
+  GROUP
+}
+
+enum AccountStatus {
+  ACTIVE
+  DORMANT
+  CLOSED
+  FROZEN
+}
+
+enum LoanStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  DISBURSED
+  ACTIVE
+  PAID_OFF
+  WRITTEN_OFF
+  DEFAULTED
+  RESTRUCTURED
+}
+
+enum LoanType {
+  PERSONAL
+  BUSINESS
+  EMERGENCY
+  AGRICULTURAL
+  GROUP
+  EDUCATION
+  HOUSING
+}
+
+enum CollateralType {
+  REAL_ESTATE
+  VEHICLE
+  EQUIPMENT
+  INVENTORY
+  SECURITIES
+  LAND_TITLE
+  MOTORCYCLE
+  HOUSEHOLD_ITEMS
+  OTHER
+}
+
+enum CollateralStatus {
+  REGISTERED
+  VERIFIED
+  RELEASED
+  LIQUIDATED
+}
+
+enum GuarantorStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  RELEASED
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER
+  LOAN_DISBURSEMENT
+  LOAN_REPAYMENT
+  FEE
+  INTEREST
+  PENALTY
+  REVERSAL
+}
+
+enum PaymentMethod {
+  CASH
+  MOBILE_MONEY
+  BANK_TRANSFER
+  CHEQUE
+  CARD
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+  CANCELLED
+}
+
+enum ProviderType {
+  MOBILE_MONEY
+  BANK
+  CARD_PROCESSOR
+  USSD
+}
+
+enum AccountingType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum EntryType {
+  DEBIT
+  CREDIT
+}
+
+enum ScheduleStatus {
+  PENDING
+  PARTIAL
+  PAID
+  OVERDUE
+  WAIVED
+}
+
+enum FeeType {
+  PROCESSING
+  MAINTENANCE
+  WITHDRAWAL
+  TRANSFER
+  PENALTY
+  LATE_PAYMENT
+  EARLY_SETTLEMENT
+}
+
+enum ChargeFrequency {
+  ONE_TIME
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  ANNUALLY
+}
+
+// ============================================================================
+// MODELS
+// ============================================================================
+
+// Users & Authentication
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String    @map("password_hash")
+  firstName     String    @map("first_name") @db.VarChar(100)
+  lastName      String    @map("last_name") @db.VarChar(100)
+  phone         String?   @db.VarChar(20)
+  role          UserRole
+  branchId      String?   @map("branch_id")
+  isActive      Boolean   @default(true) @map("is_active")
+  lastLogin     DateTime? @map("last_login")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  branch                Branch?           @relation(fields: [branchId], references: [id])
+  refreshTokens         RefreshToken[]
+  passwordResetTokens   PasswordResetToken[]
+  auditLogs             AuditLog[]
+  approvedLoans         Loan[]            @relation("ApprovedBy")
+  disbursedLoans        Loan[]            @relation("DisbursedBy")
+  processedTransactions Transaction[]     @relation("ProcessedBy")
+  reversedTransactions  Transaction[]     @relation("ReversedBy")
+  verifiedMembers       Member[]          @relation("VerifiedBy")
+  verifiedDocuments     MemberDocument[]  @relation("VerifiedBy")
+  valuedCollateral      Collateral[]      @relation("ValuedBy")
+  approvedGuarantors    Guarantor[]       @relation("ApprovedBy")
+  postedJournalEntries  JournalEntry[]    @relation("PostedBy")
+
+  @@index([email])
+  @@index([branchId])
+  @@index([role])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("password_reset_tokens")
+}
+
+// Organization
+model Branch {
+  id        String   @id @default(uuid())
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(200)
+  address   String?  @db.Text
+  phone     String?  @db.VarChar(20)
+  email     String?  @db.VarChar(255)
+  district  String?  @db.VarChar(100)
+  region    String?  @db.VarChar(100)
+  latitude  Decimal? @db.Decimal(10, 8)
+  longitude Decimal? @db.Decimal(11, 8)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  users        User[]
+  members      Member[]
+  groups       Group[]
+  accounts     Account[]
+  loans        Loan[]
+  transactions Transaction[]
+
+  @@index([code])
+  @@index([isActive])
+  @@index([district])
+  @@map("branches")
+}
+
+// Members
+model Member {
+  id                     String        @id @default(uuid())
+  memberNumber           String        @unique @map("member_number") @db.VarChar(50)
+  firstName              String        @map("first_name") @db.VarChar(100)
+  middleName             String?       @map("middle_name") @db.VarChar(100)
+  lastName               String        @map("last_name") @db.VarChar(100)
+  dateOfBirth            DateTime      @map("date_of_birth") @db.Date
+  gender                 Gender
+  nationalId             String        @unique @map("national_id") @db.VarChar(50)
+  phone                  String        @unique @db.VarChar(20)
+  alternativePhone       String?       @map("alternative_phone") @db.VarChar(20)
+  email                  String?       @db.VarChar(255)
+  address                String?       @db.Text
+  village                String?       @db.VarChar(100)
+  parish                 String?       @db.VarChar(100)
+  subCounty              String?       @map("sub_county") @db.VarChar(100)
+  district               String?       @db.VarChar(100)
+  postalCode             String?       @map("postal_code") @db.VarChar(20)
+  occupation             String?       @db.VarChar(100)
+  employer               String?       @db.VarChar(200)
+  monthlyIncome          Decimal?      @map("monthly_income") @db.Decimal(15, 2)
+  maritalStatus          MaritalStatus? @map("marital_status")
+  nextOfKinName          String?       @map("next_of_kin_name") @db.VarChar(200)
+  nextOfKinPhone         String?       @map("next_of_kin_phone") @db.VarChar(20)
+  nextOfKinRelationship  String?       @map("next_of_kin_relationship") @db.VarChar(50)
+  branchId               String        @map("branch_id")
+  status                 MemberStatus  @default(ACTIVE)
+  photoUrl               String?       @map("photo_url") @db.VarChar(500)
+  kycVerifiedAt          DateTime?     @map("kyc_verified_at")
+  kycVerifiedBy          String?       @map("kyc_verified_by")
+  createdAt              DateTime      @default(now()) @map("created_at")
+  updatedAt              DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  branch           Branch           @relation(fields: [branchId], references: [id])
+  verifiedBy       User?            @relation("VerifiedBy", fields: [kycVerifiedBy], references: [id])
+  documents        MemberDocument[]
+  accounts         Account[]
+  loans            Loan[]
+  transactions     Transaction[]
+  groupMemberships GroupMember[]
+  guarantors       Guarantor[]
+
+  @@index([memberNumber])
+  @@index([nationalId])
+  @@index([phone])
+  @@index([branchId])
+  @@index([status])
+  @@index([firstName, lastName])
+  @@index([district])
+  @@map("members")
+}
+
+model MemberDocument {
+  id             String       @id @default(uuid())
+  memberId       String       @map("member_id")
+  documentType   DocumentType @map("document_type")
+  documentNumber String?      @map("document_number") @db.VarChar(100)
+  fileUrl        String       @map("file_url") @db.VarChar(500)
+  issueDate      DateTime?    @map("issue_date") @db.Date
+  expiryDate     DateTime?    @map("expiry_date") @db.Date
+  isVerified     Boolean      @default(false) @map("is_verified")
+  verifiedBy     String?      @map("verified_by")
+  verifiedAt     DateTime?    @map("verified_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  verifier User?  @relation("VerifiedBy", fields: [verifiedBy], references: [id])
+
+  @@index([memberId])
+  @@index([documentType])
+  @@map("member_documents")
+}
+
+// Groups
+model Group {
+  id                   String           @id @default(uuid())
+  groupNumber          String           @unique @map("group_number") @db.VarChar(50)
+  name                 String           @db.VarChar(200)
+  type                 GroupType
+  description          String?          @db.Text
+  meetingFrequency     MeetingFrequency @map("meeting_frequency")
+  formationDate        DateTime         @map("formation_date") @db.Date
+  meetingDay           String?          @map("meeting_day") @db.VarChar(20)
+  meetingTime          String?          @map("meeting_time") @db.VarChar(10)
+  meetingLocation      String?          @map("meeting_location") @db.Text
+  minMembers           Int              @map("min_members")
+  maxMembers           Int?             @map("max_members")
+  registrationFee      Decimal          @map("registration_fee") @db.Decimal(15, 2)
+  monthlyContribution  Decimal          @map("monthly_contribution") @db.Decimal(15, 2)
+  village              String?          @db.VarChar(100)
+  parish               String?          @db.VarChar(100)
+  subCounty            String?          @map("sub_county") @db.VarChar(100)
+  district             String?          @db.VarChar(100)
+  branchId             String           @map("branch_id")
+  status               GroupStatus      @default(ACTIVE)
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  branch  Branch        @relation(fields: [branchId], references: [id])
+  members GroupMember[]
+  accounts Account[]
+  loans   Loan[]
+
+  @@index([groupNumber])
+  @@index([branchId])
+  @@index([status])
+  @@index([district])
+  @@map("groups")
+}
+
+model GroupMember {
+  id         String          @id @default(uuid())
+  groupId    String          @map("group_id")
+  memberId   String          @map("member_id")
+  role       GroupMemberRole @default(MEMBER)
+  joinedDate DateTime        @map("joined_date") @db.Date
+  leftDate   DateTime?       @map("left_date") @db.Date
+  isActive   Boolean         @default(true) @map("is_active")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  group  Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, memberId])
+  @@index([groupId])
+  @@index([memberId])
+  @@index([isActive])
+  @@map("group_members")
+}
+
+// Financial Products
+model Currency {
+  id             String   @id @default(uuid())
+  code           String   @unique @db.VarChar(3)
+  name           String   @db.VarChar(100)
+  symbol         String   @db.VarChar(10)
+  decimalPlaces  Int      @default(0) @map("decimal_places")
+  isActive       Boolean  @default(true) @map("is_active")
+  exchangeRate   Decimal  @default(1.0) @map("exchange_rate") @db.Decimal(15, 6)
+  rateUpdatedAt  DateTime? @map("rate_updated_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  products     Product[]
+  accounts     Account[]
+  loans        Loan[]
+  transactions Transaction[]
+
+  @@index([code])
+  @@index([isActive])
+  @@map("currencies")
+}
+
+model Product {
+  id                    String          @id @default(uuid())
+  code                  String          @unique @db.VarChar(50)
+  name                  String          @db.VarChar(200)
+  productType           ProductType     @map("product_type")
+  description           String?         @db.Text
+  currencyId            String          @map("currency_id")
+  minAmount             Decimal?        @map("min_amount") @db.Decimal(15, 2)
+  maxAmount             Decimal?        @map("max_amount") @db.Decimal(15, 2)
+  interestRate          Decimal?        @map("interest_rate") @db.Decimal(5, 2)
+  interestMethod        InterestMethod? @map("interest_method")
+  minTermMonths         Int?            @map("min_term_months")
+  maxTermMonths         Int?            @map("max_term_months")
+  processingFeePercent  Decimal?        @map("processing_fee_percent") @db.Decimal(5, 2)
+  processingFeeFixed    Decimal?        @map("processing_fee_fixed") @db.Decimal(15, 2)
+  penaltyRate           Decimal?        @map("penalty_rate") @db.Decimal(5, 2)
+  gracePeriodDays       Int             @default(0) @map("grace_period_days")
+  requiresCollateral    Boolean         @default(false) @map("requires_collateral")
+  requiresGuarantor     Boolean         @default(false) @map("requires_guarantor")
+  minGuarantors         Int             @default(0) @map("min_guarantors")
+  isActive              Boolean         @default(true) @map("is_active")
+  termsConditions       Json?           @map("terms_conditions")
+  createdAt             DateTime        @default(now()) @map("created_at")
+  updatedAt             DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  currency Currency      @relation(fields: [currencyId], references: [id])
+  fees     ProductFee[]
+  accounts Account[]
+  loans    Loan[]
+
+  @@index([code])
+  @@index([productType])
+  @@index([isActive])
+  @@map("products")
+}
+
+model ProductFee {
+  id              String          @id @default(uuid())
+  productId       String          @map("product_id")
+  name            String          @db.VarChar(100)
+  feeType         FeeType         @map("fee_type")
+  amount          Decimal?        @db.Decimal(15, 2)
+  percentage      Decimal?        @db.Decimal(5, 2)
+  chargeFrequency ChargeFrequency @map("charge_frequency")
+  isActive        Boolean         @default(true) @map("is_active")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([feeType])
+  @@map("product_fees")
+}
+
+// Accounts
+model Account {
+  id               String        @id @default(uuid())
+  accountNumber    String        @unique @map("account_number") @db.VarChar(50)
+  memberId         String?       @map("member_id")
+  groupId          String?       @map("group_id")
+  productId        String        @map("product_id")
+  currencyId       String        @map("currency_id")
+  branchId         String        @map("branch_id")
+  accountType      AccountType   @map("account_type")
+  balance          Decimal       @default(0) @db.Decimal(15, 2)
+  availableBalance Decimal       @default(0) @map("available_balance") @db.Decimal(15, 2)
+  minimumBalance   Decimal       @default(0) @map("minimum_balance") @db.Decimal(15, 2)
+  interestRate     Decimal?      @map("interest_rate") @db.Decimal(5, 2)
+  status           AccountStatus @default(ACTIVE)
+  openedDate       DateTime      @map("opened_date") @db.Date
+  closedDate       DateTime?     @map("closed_date") @db.Date
+  lastTransactionAt DateTime?    @map("last_transaction_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  member       Member?       @relation(fields: [memberId], references: [id])
+  group        Group?        @relation(fields: [groupId], references: [id])
+  product      Product       @relation(fields: [productId], references: [id])
+  currency     Currency      @relation(fields: [currencyId], references: [id])
+  branch       Branch        @relation(fields: [branchId], references: [id])
+  transactions Transaction[]
+
+  @@index([accountNumber])
+  @@index([memberId])
+  @@index([groupId])
+  @@index([branchId])
+  @@index([status])
+  @@index([accountType])
+  @@map("accounts")
+}
+
+// Loans
+model Loan {
+  id                   String       @id @default(uuid())
+  loanNumber           String       @unique @map("loan_number") @db.VarChar(50)
+  memberId             String?      @map("member_id")
+  groupId              String?      @map("group_id")
+  productId            String       @map("product_id")
+  currencyId           String       @map("currency_id")
+  branchId             String       @map("branch_id")
+  loanType             LoanType     @map("loan_type")
+  principalAmount      Decimal      @map("principal_amount") @db.Decimal(15, 2)
+  interestRate         Decimal      @map("interest_rate") @db.Decimal(5, 2)
+  interestMethod       InterestMethod @map("interest_method")
+  termMonths           Int          @map("term_months")
+  processingFee        Decimal      @default(0) @map("processing_fee") @db.Decimal(15, 2)
+  totalAmount          Decimal      @map("total_amount") @db.Decimal(15, 2)
+  outstandingBalance   Decimal      @map("outstanding_balance") @db.Decimal(15, 2)
+  outstandingPrincipal Decimal      @map("outstanding_principal") @db.Decimal(15, 2)
+  outstandingInterest  Decimal      @map("outstanding_interest") @db.Decimal(15, 2)
+  outstandingFees      Decimal      @default(0) @map("outstanding_fees") @db.Decimal(15, 2)
+  outstandingPenalty   Decimal      @default(0) @map("outstanding_penalty") @db.Decimal(15, 2)
+  status               LoanStatus   @default(DRAFT)
+  applicationDate      DateTime     @map("application_date") @db.Date
+  approvalDate         DateTime?    @map("approval_date") @db.Date
+  approvedBy           String?      @map("approved_by")
+  disbursementDate     DateTime?    @map("disbursement_date") @db.Date
+  disbursedBy          String?      @map("disbursed_by")
+  firstPaymentDate     DateTime?    @map("first_payment_date") @db.Date
+  maturityDate         DateTime?    @map("maturity_date") @db.Date
+  purpose              String?      @db.Text
+  notes                String?      @db.Text
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  member       Member?         @relation(fields: [memberId], references: [id])
+  group        Group?          @relation(fields: [groupId], references: [id])
+  product      Product         @relation(fields: [productId], references: [id])
+  currency     Currency        @relation(fields: [currencyId], references: [id])
+  branch       Branch          @relation(fields: [branchId], references: [id])
+  approver     User?           @relation("ApprovedBy", fields: [approvedBy], references: [id])
+  disburser    User?           @relation("DisbursedBy", fields: [disbursedBy], references: [id])
+  schedules    LoanSchedule[]
+  repayments   LoanRepayment[]
+  collaterals  Collateral[]
+  guarantors   Guarantor[]
+
+  @@index([loanNumber])
+  @@index([memberId])
+  @@index([groupId])
+  @@index([branchId])
+  @@index([status])
+  @@index([disbursementDate])
+  @@index([loanType])
+  @@map("loans")
+}
+
+model LoanSchedule {
+  id                 String         @id @default(uuid())
+  loanId             String         @map("loan_id")
+  installmentNumber  Int            @map("installment_number")
+  dueDate            DateTime       @map("due_date") @db.Date
+  principalDue       Decimal        @map("principal_due") @db.Decimal(15, 2)
+  interestDue        Decimal        @map("interest_due") @db.Decimal(15, 2)
+  feesDue            Decimal        @default(0) @map("fees_due") @db.Decimal(15, 2)
+  totalDue           Decimal        @map("total_due") @db.Decimal(15, 2)
+  principalPaid      Decimal        @default(0) @map("principal_paid") @db.Decimal(15, 2)
+  interestPaid       Decimal        @default(0) @map("interest_paid") @db.Decimal(15, 2)
+  feesPaid           Decimal        @default(0) @map("fees_paid") @db.Decimal(15, 2)
+  penaltyPaid        Decimal        @default(0) @map("penalty_paid") @db.Decimal(15, 2)
+  totalPaid          Decimal        @default(0) @map("total_paid") @db.Decimal(15, 2)
+  balance            Decimal        @map("balance") @db.Decimal(15, 2)
+  status             ScheduleStatus @default(PENDING)
+  paidDate           DateTime?      @map("paid_date") @db.Date
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@unique([loanId, installmentNumber])
+  @@index([loanId])
+  @@index([dueDate])
+  @@index([status])
+  @@map("loan_schedules")
+}
+
+model LoanRepayment {
+  id              String        @id @default(uuid())
+  loanId          String        @map("loan_id")
+  transactionId   String?       @map("transaction_id")
+  amount          Decimal       @db.Decimal(15, 2)
+  principalAmount Decimal       @map("principal_amount") @db.Decimal(15, 2)
+  interestAmount  Decimal       @map("interest_amount") @db.Decimal(15, 2)
+  feesAmount      Decimal       @default(0) @map("fees_amount") @db.Decimal(15, 2)
+  penaltyAmount   Decimal       @default(0) @map("penalty_amount") @db.Decimal(15, 2)
+  paymentDate     DateTime      @map("payment_date") @db.Date
+  receiptNumber   String?       @map("receipt_number") @db.VarChar(50)
+  paymentMethod   PaymentMethod @map("payment_method")
+  notes           String?       @db.Text
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  loan        Loan         @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id])
+
+  @@index([loanId])
+  @@index([transactionId])
+  @@index([paymentDate])
+  @@map("loan_repayments")
+}
+
+model Collateral {
+  id                 String           @id @default(uuid())
+  loanId             String           @map("loan_id")
+  collateralType     CollateralType   @map("collateral_type")
+  description        String           @db.Text
+  estimatedValue     Decimal          @map("estimated_value") @db.Decimal(15, 2)
+  forcedSaleValue    Decimal?         @map("forced_sale_value") @db.Decimal(15, 2)
+  location           String?          @db.Text
+  registrationNumber String?          @map("registration_number") @db.VarChar(100)
+  documentUrl        String?          @map("document_url") @db.VarChar(500)
+  valuationDate      DateTime?        @map("valuation_date") @db.Date
+  valuedBy           String?          @map("valued_by")
+  status             CollateralStatus @default(REGISTERED)
+  releaseDate        DateTime?        @map("release_date") @db.Date
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  loan    Loan  @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  valuer  User? @relation("ValuedBy", fields: [valuedBy], references: [id])
+
+  @@index([loanId])
+  @@index([collateralType])
+  @@index([status])
+  @@map("collaterals")
+}
+
+model Guarantor {
+  id                String          @id @default(uuid())
+  loanId            String          @map("loan_id")
+  memberId          String?         @map("member_id")
+  name              String          @db.VarChar(200)
+  nationalId        String          @map("national_id") @db.VarChar(50)
+  phone             String          @db.VarChar(20)
+  email             String?         @db.VarChar(255)
+  address           String?         @db.Text
+  relationship      String?         @db.VarChar(100)
+  guaranteedAmount  Decimal         @map("guaranteed_amount") @db.Decimal(15, 2)
+  status            GuarantorStatus @default(PENDING)
+  approvalDate      DateTime?       @map("approval_date") @db.Date
+  approvedBy        String?         @map("approved_by")
+  signatureUrl      String?         @map("signature_url") @db.VarChar(500)
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  loan     Loan    @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  member   Member? @relation(fields: [memberId], references: [id])
+  approver User?   @relation("ApprovedBy", fields: [approvedBy], references: [id])
+
+  @@index([loanId])
+  @@index([memberId])
+  @@index([status])
+  @@map("guarantors")
+}
+
+// Transactions
+model Transaction {
+  id                String            @id @default(uuid())
+  transactionNumber String            @unique @map("transaction_number") @db.VarChar(50)
+  accountId         String?           @map("account_id")
+  memberId          String?           @map("member_id")
+  branchId          String            @map("branch_id")
+  currencyId        String            @map("currency_id")
+  transactionType   TransactionType   @map("transaction_type")
+  amount            Decimal           @db.Decimal(15, 2)
+  balanceBefore     Decimal?          @map("balance_before") @db.Decimal(15, 2)
+  balanceAfter      Decimal?          @map("balance_after") @db.Decimal(15, 2)
+  description       String?           @db.Text
+  referenceNumber   String?           @map("reference_number") @db.VarChar(100)
+  paymentMethod     PaymentMethod     @map("payment_method")
+  paymentProviderId String?           @map("payment_provider_id")
+  externalReference String?           @map("external_reference") @db.VarChar(200)
+  processedBy       String            @map("processed_by")
+  transactionDate   DateTime          @map("transaction_date") @db.Date
+  processedAt       DateTime          @default(now()) @map("processed_at")
+  status            TransactionStatus @default(COMPLETED)
+  reversedBy        String?           @map("reversed_by")
+  reversedAt        DateTime?         @map("reversed_at")
+  reversalReason    String?           @map("reversal_reason") @db.Text
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  account         Account?        @relation(fields: [accountId], references: [id])
+  member          Member?         @relation(fields: [memberId], references: [id])
+  branch          Branch          @relation(fields: [branchId], references: [id])
+  currency        Currency        @relation(fields: [currencyId], references: [id])
+  paymentProvider PaymentProvider? @relation(fields: [paymentProviderId], references: [id])
+  processor       User            @relation("ProcessedBy", fields: [processedBy], references: [id])
+  reverser        User?           @relation("ReversedBy", fields: [reversedBy], references: [id])
+  journalEntries  JournalEntry[]
+  loanRepayments  LoanRepayment[]
+
+  @@index([transactionNumber])
+  @@index([accountId])
+  @@index([memberId])
+  @@index([branchId])
+  @@index([transactionDate])
+  @@index([transactionType])
+  @@index([status])
+  @@map("transactions")
+}
+
+model PaymentProvider {
+  id            String       @id @default(uuid())
+  code          String       @unique @db.VarChar(50)
+  name          String       @db.VarChar(200)
+  providerType  ProviderType @map("provider_type")
+  configuration Json?
+  isActive      Boolean      @default(true) @map("is_active")
+  isMock        Boolean      @default(false) @map("is_mock")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  transactions Transaction[]
+
+  @@index([code])
+  @@index([providerType])
+  @@index([isActive])
+  @@map("payment_providers")
+}
+
+// Accounting
+model ChartOfAccounts {
+  id          String         @id @default(uuid())
+  accountCode String         @unique @map("account_code") @db.VarChar(50)
+  accountName String         @map("account_name") @db.VarChar(200)
+  accountType AccountingType @map("account_type")
+  parentId    String?        @map("parent_id")
+  description String?        @db.Text
+  isActive    Boolean        @default(true) @map("is_active")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  parent         ChartOfAccounts?  @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children       ChartOfAccounts[] @relation("AccountHierarchy")
+  journalEntries JournalEntry[]
+
+  @@index([accountCode])
+  @@index([accountType])
+  @@index([parentId])
+  @@map("chart_of_accounts")
+}
+
+model JournalEntry {
+  id            String      @id @default(uuid())
+  entryNumber   String      @unique @map("entry_number") @db.VarChar(50)
+  transactionId String?     @map("transaction_id")
+  accountId     String      @map("account_id")
+  entryType     EntryType   @map("entry_type")
+  debitAmount   Decimal     @default(0) @map("debit_amount") @db.Decimal(15, 2)
+  creditAmount  Decimal     @default(0) @map("credit_amount") @db.Decimal(15, 2)
+  description   String?     @db.Text
+  postingDate   DateTime    @map("posting_date") @db.Date
+  postedBy      String      @map("posted_by")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  transaction Transaction?     @relation(fields: [transactionId], references: [id])
+  account     ChartOfAccounts  @relation(fields: [accountId], references: [id])
+  poster      User             @relation("PostedBy", fields: [postedBy], references: [id])
+
+  @@index([entryNumber])
+  @@index([transactionId])
+  @@index([accountId])
+  @@index([postingDate])
+  @@map("journal_entries")
+}
+
+// Audit
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String?  @map("entity_id")
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  ipAddress  String?  @map("ip_address") @db.VarChar(45)
+  userAgent  String?  @map("user_agent") @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([action])
+  @@map("audit_logs")
+}
